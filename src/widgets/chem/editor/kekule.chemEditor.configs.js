@@ -463,7 +463,7 @@ Kekule.Editor.StructureConfigs = Class.create(Kekule.AbstractConfigs,
 		this.setPrimaryOrgChemAtoms(primaryOrgChemAtoms);
 
 		var condensedFormulaAtomSymbolWhitelist = [].concat(primaryOrgChemAtoms).concat([
-			'B', 'Al', 'Mg', 'Zn', 'T'
+			'B', 'Al', 'Mg', 'Zn', 'T', 'Na', 'K', 'Li', 'Be', 'Ca'
 		]);
 		this.setCondensedFormulaAtomSymbolWhitelist(condensedFormulaAtomSymbolWhitelist);
 	},
