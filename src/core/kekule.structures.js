@@ -4901,6 +4901,7 @@ Kekule.StructureConnectionTable = Class.create(ObjectEx,
 			return allConnectors.indexOf(c1) - allConnectors.indexOf(c2);
 		});
 
+		var directNodesInsideCt = this.getNodes();
 		var unvisitedNodes = [];
 
 		for (var i = 0, l = connectors.length; i < l; ++i)
@@ -4910,10 +4911,10 @@ Kekule.StructureConnectionTable = Class.create(ObjectEx,
 			if (partialNodes)
 			  neighborNodes = AU.intersect(neighborNodes, partialNodes);
 
-			for (var j = 0, k = neighborNodes.length; j <k; ++j)  // filter out the first node
+			for (var j = 0, k = neighborNodes.length; j <k; ++j)  // filter out the first node inside this connection table
 			{
 				var neighborNode = neighborNodes[j];  // TODO: only the normal molecule with two-end bond can be traversed
-				if (neighborNode instanceof Kekule.BaseStructureNode)
+				if (neighborNode instanceof Kekule.BaseStructureNode && directNodesInsideCt.indexOf(neighborNode) >= 0)
 					break;
 			}
 
@@ -4960,10 +4961,19 @@ Kekule.StructureConnectionTable = Class.create(ObjectEx,
 		this.beginUpdate();
 		try
 		{
+			/*
 			this.traverse(function(obj, isConnector) {
 				if (obj.clearStereo)
 					obj.clearStereo();
 			});
+			*/
+			// clear stereo flags of all children
+			for (var i = 0, l = this.getChildCount(); i < l; ++i)
+			{
+				var child = this.getChildAt(i);
+				if (child && child.clearStereo)
+					child.clearStereo();
+			}
 		}
 		finally
 		{
