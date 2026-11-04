@@ -37,6 +37,7 @@ Kekule.globalOptions.add('reaction', {
         substanceGapLengthThresholdRatioToDocRefLength: 3,
         reactionArrowPerpendicularExpansionRatioToDocRefLength: 1/2,
         reactionArrowHorizontalExpansionRationToDocRefLength: 3,
+        reactionArrowMergeThresholdRatio: 0.2,
         reactionSortRefLengthRatioToDocRefLength: 1,
         reactionSortXMode: Kekule.ReactionLayoutXMode.LtoR,
         reactionSortYMode: Kekule.ReactionLayoutYMode.TtoB,
@@ -1040,6 +1041,66 @@ Kekule.ReactionExtractionUtils = {
 
     _extractReactionChainsInfoFromChemDocument: function(chemDoc, targetObjs, /*targetReactionArrows, targetPlusSymbols, targetMolecules,*/ objGeometryMap, options)
     {
+        var isSameMolDetailGroup = function(molDetails1, molDetails2) {
+            if (molDetails1.length !== molDetails2.length)
+                return false;
+            else {
+                var remainingMols = [];
+                for (var i = 0, l = molDetails2.length; i < l; ++i) {
+                    remainingMols.push(molDetails2[i].object);
+                }
+                for (var i = 0, l = molDetails1.length; i < l; ++i) {
+                    const idx = remainingMols.indexOf(molDetails1[i].object);
+                    if (idx >= 0) {
+                        remainingMols.splice(idx, 1);
+                    } else {
+                        return false;
+                    }
+                }
+                return remainingMols.length === 0;
+            }
+        };
+        var mergeMolDetailsGroup = function(molDetails1, molDetails2) {
+            var result = [];
+            var mergedObjs = [];
+            for (var i = 0, l = molDetails1.length; i < l; ++i) {
+                result.push(molDetails1[i]);
+                mergedObjs.push(molDetails1[i].object);
+            }
+            for (var i = 0, l = molDetails2.length; i < l; ++i) {
+                if (mergedObjs.indexOf(molDetails2[i].object) < 0) {
+                    result.push(molDetails2[i]);
+                }
+            }
+            return result;
+        };
+        var reactionInfoMergeable = function(info1, info2) {
+            var result = isSameMolDetailGroup(info1.productDetails, info2.productDetails)
+                && isSameMolDetailGroup(info1.reactantDetails, info2.reactantDetails)
+                && isSameMolDetailGroup(info1.reagentAndConditionDetails, info2.reagentAndConditionDetails);
+            if (result) {
+                // check if two arrows are very close
+                var arrowDist = Kekule.CoordUtils.getDistance(info1.arrowDetails.centerCoord, info2.arrowDetails.centerCoord);
+                // TODO: current the threshold is limited
+                var minArrowLength = Math.min(info1.arrowDetails.length, info2.arrowDetails.length);
+                var distanceThreshold = minArrowLength * options.reactionArrowMergeThresholdRatio;
+                result = arrowDist < distanceThreshold;
+            }
+            return result;
+        };
+        var mergeReactionInfos = function(srcInfo, targetInfo) {
+            // reagentDetails
+            var reagentDetails = mergeMolDetailsGroup(srcInfo.reagentDetails, targetInfo.reagentDetails);
+            srcInfo.reagentDetails = reagentDetails;
+            // conditionDetails
+            var conditionDetails = mergeMolDetailsGroup(srcInfo.conditionDetails, targetInfo.conditionDetails);
+            srcInfo.conditionDetails = conditionDetails;
+            // reagentAndConditionDetails
+            srcInfo.reagentAndConditionDetails = mergeMolDetailsGroup(srcInfo.reagentAndConditionDetails, targetInfo.reagentAndConditionDetails);
+            // TODO: arrow details is not merged now
+            return srcInfo;
+        };
+
         var targetReactionArrows = targetObjs.reactionArrows;
         var targetPlusSymbols = targetObjs.plusSymbols;
         var targetMolecules = targetObjs.molecules;
@@ -1064,8 +1125,20 @@ Kekule.ReactionExtractionUtils = {
         for (var i = 0, l = reactionArrows.length; i < l; ++i)
         {
             var info = RU._extractReactionInfoFromChemDocument(chemDoc, {reactionArrow: reactionArrows[i], plusSymbols: targetPlusSymbols, molecules: targetMolecules}, objGeometryMap, ops);
-            if (info)
-                reactionInfos.push(info);
+            if (info) {
+                // check if info.reactantDetails and info.productDetails are same to an item in reactionInfos,
+                // if so, merge this two items
+                for (var j = 0, ll = reactionInfos.length; j < ll; ++j) {
+                    var existedInfo = reactionInfos[j];
+                    if (reactionInfoMergeable(existedInfo, info)) {
+                        mergeReactionInfos(existedInfo, info);
+                        info = null;
+                        break;
+                    }
+                }
+                if (info)
+                    reactionInfos.push(info);
+            }
         }
 
         // step1: iterate reactions, handle the mol overlapping first
@@ -1379,6 +1452,8 @@ Kekule.ReactionExtractionUtils = {
             ops.reactionArrowHorizontalExpansion = docRefLength * oneOf(ops.reactionArrowHorizontalExpansionRationToDocRefLength, globalOps.reactionArrowHorizontalExpansionRationToDocRefLength);
         if (ops.reactionSortRefLength === undefined)
             ops.reactionSortRefLength = docRefLength * oneOf(ops.reactionSortRefLengthRatioToDocRefLength, globalOps.reactionSortRefLengthRatioToDocRefLength);
+        if (ops.reactionArrowMergeThresholdRatio === undefined)
+            ops.reactionArrowMergeThresholdRatio = globalOps.reactionArrowMergeThresholdRatio;
         ops.xSortMode = ops.xSortMode? ops.xSortMode: globalOps.reactionSortXMode;  // 1: from left to right, -1: from right to left
         ops.ySortMode = ops.ySortMode? ops.ySortMode: globalOps.reactionSortYMode;  // -1: from top to bottom, 1: from bottom to top
         // ops.primarySortAxis = ops.primarySortAxis || 'y' ;
