@@ -6669,7 +6669,7 @@ Kekule.Widget.GlobalManager = Class.create(Kekule.Widget.BaseEventsReceiver,
 		}
 		else  // if (showType === ST.POPUP)
 		{
-			posInfo = this._calcPopupWidgetPosInfo(popupWidget, invokerWidget, isOnTopLayer);
+			posInfo = this._calcPopupWidgetPosInfo(popupWidget, invokerWidget, isOnTopLayer, topmostLayer);
 		}
 
 		if (autoAdjustSize && posInfo)  // check if need to adjust size of widget
@@ -6733,7 +6733,7 @@ Kekule.Widget.GlobalManager = Class.create(Kekule.Widget.BaseEventsReceiver,
 		}
 	},
 	/** @private */
-	_calcPopupWidgetPosInfo: function(widget, invokerWidget, isOnTopLayer)
+	_calcPopupWidgetPosInfo: function(widget, invokerWidget, isOnTopLayer, topmostLayer)
 	{
 		var result;
 		var EU = Kekule.HtmlElementUtils;
@@ -6766,8 +6766,9 @@ Kekule.Widget.GlobalManager = Class.create(Kekule.Widget.BaseEventsReceiver,
 		{
 			if (Kekule.StyleUtils.getComputedStyle(elem, 'position') !== 'fixed')
 			{
-				result.top = clientRect.top + 'px';
-				result.left = clientRect.left + 'px';
+				var topmostLayerBoundingClientRect = EU.getElemBoundingClientRect(topmostLayer, true);
+				result.top = (clientRect.top - topmostLayerBoundingClientRect.top) + 'px';
+				result.left = (clientRect.left - topmostLayerBoundingClientRect.left) + 'px';
 			}
 		}
 

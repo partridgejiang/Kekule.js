@@ -1075,7 +1075,7 @@
 .K-Chem-Composer-AtomModifier-DropDown
 {
     width: 22em;
-    max-height: 90%;
+    /*max-height: 90%;*/
 }
 .K-Chem-Composer-AtomModifier-DropDown .K-Chem-StructureNodeSelectPanel
 {
