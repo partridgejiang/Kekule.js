@@ -2369,6 +2369,8 @@ Kekule.Editor.ActionComposerSetNodeChargeControllerRadicalSinglet = Kekule.Edito
 	{
 		'charge': null,
 		'chargeInc': 0,
+		'electronicBias': null,
+		'electronicBiasInc': 0,
 		'radical': Kekule.RadicalOrder.SINGLET
 	},
 	null, null,
@@ -2383,6 +2385,8 @@ Kekule.Editor.ActionComposerSetNodeChargeControllerRadicalTriplet = Kekule.Edito
 	{
 		'charge': null,
 		'chargeInc': 0,
+		'electronicBias': null,
+		'electronicBiasInc': 0,
 		'radical': Kekule.RadicalOrder.TRIPLET
 	},
 	null, null,
@@ -2397,6 +2401,8 @@ Kekule.Editor.ActionComposerSetNodeChargeControllerRadicalDoublet = Kekule.Edito
 	{
 		'charge': null,
 		'chargeInc': 0,
+		'electronicBias': null,
+		'electronicBiasInc': 0,
 		'radical': Kekule.RadicalOrder.DOUBLET
 	},
 	null, null,
