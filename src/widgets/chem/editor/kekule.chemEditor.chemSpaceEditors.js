@@ -7348,6 +7348,15 @@ Kekule.Editor.MolNodeChargeIaController = Class.create(Kekule.Editor.AttachedMar
 		this.setTargetClass(Kekule.ChemStructureNode);
 	},
 
+	/** @ignore */
+	isValidTarget: function(obj)
+	{
+		var result = this.tryApplySuper('isValidTarget', [obj]);
+		// ensure object is an chem node (but not subgroup or molecule)
+		result = result && (obj instanceof Kekule.ChemStructureNode) && !(obj instanceof Kekule.StructureFragment);
+		return result;
+	},
+
 	/** @private */
 	createOperations: function(node)
 	{
