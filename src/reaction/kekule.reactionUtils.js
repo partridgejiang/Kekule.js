@@ -38,6 +38,8 @@ Kekule.globalOptions.add('reaction', {
         reactionArrowPerpendicularExpansionRatioToDocRefLength: 1/2,
         reactionArrowHorizontalExpansionRationToDocRefLength: 3,
         reactionArrowMergeThresholdRatio: 0.2,
+        continuousReactionArrowConcatRefLengthRatioToDocRefLength: 1,  // if ending point distance of two reaction arrow less than the ref length, these two reactions may be merged into one chain (-> ->)
+        //continuousReactionArrowConcatThresholdRatio: 0.5, // if ending point distance of two reaction arrow less than the reaction arrow length sum * ratio, these two reactions may be merged into one chain (-> ->)
         reactionSortRefLengthRatioToDocRefLength: 1,
         reactionSortXMode: Kekule.ReactionLayoutXMode.LtoR,
         reactionSortYMode: Kekule.ReactionLayoutYMode.TtoB,
@@ -777,6 +779,7 @@ Kekule.ReactionExtractionUtils = {
             }
 
             var distance = null, distanceOnNormalLine = null, perpendicularDistance = null, crossLengthOnReactionArrowLine = null;
+            var containingBoxCornerParrelLineDs = {min: null, max: null}, containingBoxCornerVerticalLineDs = {min: null, max: null};
 
             // check if molecule is on the horizontal direction of arrow line, if so, it may be a reactant or product
             var perpendicularCrossPointCoord = Kekule.GeometryUtils.getPerpendicularCrossPointFromCoordToLine(objCenterCoord, arrowCoords[0], arrowCoords[1], true);
@@ -835,6 +838,32 @@ Kekule.ReactionExtractionUtils = {
                     // crossPointDirection = Math.sign((crossPointCenter.x - arrowCenterCoord.x) || (crossPointCenter.y - arrowCenterCoord.y));
                     objInReactionArrowHorizontalDirection = true;
                     perpendicularDistance = Kekule.CoordUtils.getDistance(objCenterCoord, crossPointCenter);
+
+                    // 计算当通过前分子containing box四个顶点，与箭头线平行的四条直线方程，并得到最靠外的两条
+                    // 同样，计算当通过前分子containing box四个顶点，与箭头线垂直的四条直线方程，并得到最靠外的两条，构成包住整个containing box的区域
+                    var cornerPoints = Kekule.BoxUtils.getCornerCoords(containerBox);
+                    // var cornerPointDs = [],
+                    var cornerPointParrelDMin = Infinity, cornerPointParrelDMax = -Infinity;
+                    var cornerPointVerticalDMin = Infinity, cornerPointVerticalDMax = -Infinity;
+                    for (var j = 0, jj = cornerPoints.length; j < jj; ++j) {
+                        // 通过角点的平行线 ax + by + d = 0, d =-(axj + byj)
+                        var cornerPointParrelD = arrowNormalLineEquationParams.a * cornerPoints[j].x + arrowNormalLineEquationParams.b + cornerPoints[j].y;
+                        if (cornerPointParrelD < cornerPointParrelDMin)
+                            cornerPointParrelDMin = cornerPointParrelD;
+                        if (cornerPointParrelD > cornerPointParrelDMax)
+                            cornerPointParrelDMax = cornerPointParrelD;
+
+                        // 通过交点垂直于反应箭头的线，bx - ay + d = 0, d = ayj - bxj
+                        var cornerPointVerticalD = arrowNormalLineEquationParams.a * cornerPoints[j].y - arrowNormalLineEquationParams.b + cornerPoints[j].x;
+                        if (cornerPointVerticalD < cornerPointVerticalDMin)
+                            cornerPointVerticalDMin = cornerPointVerticalD;
+                        if (cornerPointVerticalD > cornerPointParrelDMax)
+                            cornerPointVerticalDMax = cornerPointVerticalD;
+                    }
+                    containingBoxCornerParrelLineDs.min = cornerPointParrelDMin;
+                    containingBoxCornerParrelLineDs.max = cornerPointParrelDMax;
+                    containingBoxCornerVerticalLineDs.min = cornerPointVerticalDMin;
+                    containingBoxCornerVerticalLineDs.max = cornerPointVerticalDMax;
                 }
             }
 
@@ -874,6 +903,8 @@ Kekule.ReactionExtractionUtils = {
                         'substanceType': 'product', 'distance': distance - halfReactionArrowLength,
                         'containerBox': containerBox, 'centerCoord': objCenterCoord,
                         'crossLengthOnReactionArrowLine': crossLengthOnReactionArrowLine || 0,
+                        'crossPointsOnArrowLine': crossPoints,
+                        'containingBoxCornerParrelLineDs': containingBoxCornerParrelLineDs,
                         'object': molAndSymbols[i]
                     });
                     if (calcContainerBoxes)
@@ -887,6 +918,8 @@ Kekule.ReactionExtractionUtils = {
                         'substanceType': 'reactant', 'distance': distance - halfReactionArrowLength,
                         'containerBox': containerBox, 'centerCoord': objCenterCoord,
                         'crossLengthOnReactionArrowLine': crossLengthOnReactionArrowLine || 0,
+                        'crossPointsOnArrowLine': crossPoints,
+                        'containingBoxCornerParrelLineDs': containingBoxCornerParrelLineDs,
                         'object': molAndSymbols[i],
                     });
                     if (calcContainerBoxes)
@@ -1012,6 +1045,7 @@ Kekule.ReactionExtractionUtils = {
                 reagentDetails: reagentDetails,
                 conditionDetails: conditionDetails,
                 arrowDetails: {
+                    arrow: reactionArrow,
                     coords: arrowCoords,
                     centerCoord: arrowCenterCoord,
                     length: arrowLength,
@@ -1277,6 +1311,54 @@ Kekule.ReactionExtractionUtils = {
             chains.push(result);
             return result;
         };
+        var getChainsConcatInfo = function(chain1, chain2) {
+            var RAT = Kekule.Glyph.ReactionArrowType;
+
+            var result = {enabled: false};
+            // if two chain1 has no explicit product and chain2 has no explict reactant (or vice versa) and the reaction arrows are near
+            // they can be merged into one
+            var chain1EndingReactionInfos = [chain1[0], chain1[chain1.length - 1]];
+            var chain2EndingReactionInfos = [chain2[0], chain2[chain2.length - 1]];
+            if ((!chain1EndingReactionInfos[1].productDetails || !chain1EndingReactionInfos[1].productDetails.length)
+                && (!chain2EndingReactionInfos[0].reactantDetails || !chain2EndingReactionInfos[0].reactantDetails.length)
+                && chain1EndingReactionInfos[1].arrowDetails.reactionArrowType === RAT.NORMAL
+                && chain2EndingReactionInfos[0].arrowDetails.reactionArrowType === RAT.NORMAL  // can not merge reaction type of reversible, resonance, retrosynthesis and custom
+            ) {
+                // check the distance the ending point of arrow1 and the starting point of arrow2,
+                // if distance less than (arrowLength1 + arrowLength2) * continuousReactionArrowConcatThresholdRatio, the two chains can be merged
+                var distance = Kekule.CoordUtils.getDistance(chain1EndingReactionInfos[1].arrowDetails.coords[1], chain2EndingReactionInfos[0].arrowDetails.coords[0]);
+                //if (distance < (chain1EndingReactionInfos[1].arrowDetails.length + chain2EndingReactionInfos[0].arrowDetails.length) * options.continuousReactionArrowConcatThresholdRatio)
+                if (distance < ops.continuousReactionArrowConcatRefLength)
+                {
+                    // can do the merge, chain1 - chain2
+                    //result = [].concat(chain1).concat(chain2);
+                    result = {
+                        enabled: true,
+                        direction: 1,    // a positive direction means should be merged as chain1 - chain2
+                        distance: distance
+                    }
+                }
+            } else if ((!chain2EndingReactionInfos[1].productDetails || !chain2EndingReactionInfos[1].productDetails.length)
+                && (!chain1EndingReactionInfos[0].reactantDetails || !chain1EndingReactionInfos[0].reactantDetails.length)
+                && chain2EndingReactionInfos[1].arrowDetails.reactionArrowType === RAT.NORMAL
+                && chain1EndingReactionInfos[0].arrowDetails.reactionArrowType === RAT.NORMAL
+            ) {
+                var distance = Kekule.CoordUtils.getDistance(chain2EndingReactionInfos[1].arrowDetails.coords[1], chain1EndingReactionInfos[0].arrowDetails.coords[0]);
+                //if (distance < (chain2EndingReactionInfos[1].arrowDetails.length + chain1EndingReactionInfos[0].arrowDetails.length) * options.continuousReactionArrowConcatThresholdRatio)
+                if (distance < ops.continuousReactionArrowConcatRefLength)
+                {
+                    // can do the merge, chain2 - chain1
+                    //result = [].concat(chain2).concat(chain1);
+                    result = {
+                        enabled: true,
+                        direction: -1,   // a negative direction means should be merged as chain1 - chain2
+                        distance: distance
+                    }
+                }
+            }
+
+            return result;
+        }
 
         /*
         var getReactionCountInChains = function(chains)
@@ -1321,7 +1403,121 @@ Kekule.ReactionExtractionUtils = {
             }
         }
 
-        RU._sortReactionChains(chemDoc, chains, objGeometryMap, ops.xSortMode, ops.ySortMode, /*ops.primarySortAxis*/ops.sortAxisWeightRatioXY, ops.reactionSortRefLength);
+        // step3: some chains may have near arrow ends (e.g. -> ->, continuous steps),
+        // if merging is enabled, merge them into one chain;
+        // if not, record the order to be used in sort process later
+        var enableMergeOnProductOmission = ops.enableSiblingMerging && ops.enableMergeOnProductOmission;
+        var remainingChains = Kekule.ArrayUtils.clone(chains);
+        var newConcatedChains = [], newConcatedChainGroups = [];
+        var refChain = remainingChains.shift() || null;
+        var refChainGroup = [refChain];
+        while (refChain && remainingChains.length)
+        {
+            var chainConcatedInThisRound = false;
+            var prevChainDetail = null, nextChainDetail = null;
+
+            // find the nearest concatable chain, and try to concat them
+            for (var i = 0, ii = remainingChains.length; i < ii; ++i)
+            {
+                var currChain = remainingChains[i];
+                if (!currChain)
+                    continue;
+                var concatInfo = getChainsConcatInfo(refChain, currChain);
+                if (concatInfo.enabled)
+                {
+                    if (concatInfo.direction > 0)
+                    {
+                        if (!nextChainDetail || nextChainDetail.distance > concatInfo.distance)
+                            nextChainDetail = {
+                                chain: currChain,
+                                index: i,
+                                distance: concatInfo.distance
+                            }
+                    }
+                    else if (concatInfo.direction < 0)
+                    {
+                        if (!prevChainDetail || prevChainDetail.distance > concatInfo.distance)
+                            prevChainDetail = {
+                                chain: currChain,
+                                index: i,
+                                distance: concatInfo.distance
+                            }
+                    }
+                }
+            }
+            var concatingChainDetails = [];
+            var concatedChain = refChain;
+            var concatedChainGroup = refChainGroup;
+            if (prevChainDetail)
+            {
+                prevChainDetail.chain._implicitOrder = (concatedChainGroup[0]._implicitOrder || 0) - 1;
+                // if (enableMergeOnProductOmission)
+                {
+                    concatingChainDetails.push(prevChainDetail);
+                    concatedChain = [].concat(prevChainDetail.chain).concat(concatedChain);
+                    concatedChainGroup.unshift(prevChainDetail.chain);
+                }
+            }
+            if (nextChainDetail) {
+                nextChainDetail.chain._implicitOrder = (concatedChainGroup[concatedChainGroup.length - 1]._implicitOrder || 0) + 1;
+                // if (enableMergeOnProductOmission)
+                {
+                    concatingChainDetails.push(nextChainDetail);
+                    concatedChain = [].concat(concatedChain).concat(nextChainDetail.chain);
+                    concatedChainGroup.push(nextChainDetail.chain);
+                }
+            }
+            chainConcatedInThisRound = !!concatingChainDetails.length;
+            concatingChainDetails.sort(function(a, b) { return -(a.index - b.index) });
+            for (var i = 0, ii = concatingChainDetails.length; i < ii; ++i)
+            {
+                remainingChains.splice(concatingChainDetails[i].index, 1);
+            }
+
+            if (!chainConcatedInThisRound)
+            {
+                newConcatedChains.push(concatedChain);  // equals to push the untouched refChain
+                newConcatedChainGroups.push(concatedChainGroup);
+                refChain = remainingChains.shift() || null;
+                refChainGroup = [refChain];
+                if (refChain && !refChain._implicitOrder)
+                    refChain._implicitOrder = 0;
+            }
+            else
+            {
+                refChain = concatedChain;  // use the newly concated chain to do the test
+                refChainGroup = concatedChainGroup;
+            }
+
+            /*
+            while (i < remainingChains.length)
+            {
+                var currChain = remainingChains[i];
+                var concatedChain = tryConcatChains(refChain, currChain);
+                if (concatedChain)
+                {
+                    remainingChains.splice(i, 1);
+                    refChain = concatedChain;
+                    chainConcatedInThisRound = true;
+                }
+                else
+                    ++i;
+            }
+            newConcatedChains.push(refChain);
+            refChain = remainingChains.shift();
+            */
+        }
+        if (refChain) {
+            // we have unhandled refChain, push to the end of chains
+            newConcatedChains.push(refChain);
+            newConcatedChainGroups.push(refChainGroup);
+        }
+        if (enableMergeOnProductOmission)
+        {
+            chains = newConcatedChains;
+        }
+
+        RU._sortReactionChains(chemDoc, chains, objGeometryMap, ops.xSortMode, ops.ySortMode, /*ops.primarySortAxis*/ops.sortAxisWeightRatioXY, ops.reactionSortRefLength, newConcatedChainGroups || []);
 
         // console.log('chains', chains);
 
@@ -1371,7 +1567,7 @@ Kekule.ReactionExtractionUtils = {
         }
         return result;
     },
-    _sortReactionChains: function(chemDoc, reactionChains, objGeometryMap, xSortMode, ySortMode, /*primaryAxis*/sortAxisWeightRatioXY, reactionSortRefLength)
+    _sortReactionChains: function(chemDoc, reactionChains, objGeometryMap, xSortMode, ySortMode, /*primaryAxis*/sortAxisWeightRatioXY, reactionSortRefLength, chainOrderRefGroups)
     {
         // sort the chains, from top to bottom, left to right by default
         var reactionGeometryMap = new Kekule.MapEx();
@@ -1384,6 +1580,18 @@ Kekule.ReactionExtractionUtils = {
             // var primarySortAxisIndex = (primaryAxis === 'x')? 0: 1;
             // var secondarySortAxisIndex = (primarySortAxisIndex === 0)? 1: 0;
             reactionChains.sort(function(chain1, chain2) {
+                for (var i = 0, ii = chainOrderRefGroups.length; i < ii; ++i)
+                {
+                    var group = chainOrderRefGroups[i];
+                    var index1 = group.indexOf(chain1);
+                    var index2 = group.indexOf(chain2);
+                    if (index1 >= 0 && index2 >= 0)
+                    {
+                        // in same prefilled order group, return index1 - index2 directly
+                        return index1 - index2;
+                    }
+                }
+
                 var g1 = reactionGeometryMap.get(chain1);
                 var g2 = reactionGeometryMap.get(chain2);
                 var deltaCenterCoord = Kekule.CoordUtils.substract(g1.centerCoord, g2.centerCoord);
@@ -1454,6 +1662,12 @@ Kekule.ReactionExtractionUtils = {
             ops.reactionSortRefLength = docRefLength * oneOf(ops.reactionSortRefLengthRatioToDocRefLength, globalOps.reactionSortRefLengthRatioToDocRefLength);
         if (ops.reactionArrowMergeThresholdRatio === undefined)
             ops.reactionArrowMergeThresholdRatio = globalOps.reactionArrowMergeThresholdRatio;
+        /*
+        if (ops.continuousReactionArrowConcatThresholdRatio === undefined)
+            ops.continuousReactionArrowConcatThresholdRatio = globalOps.continuousReactionArrowConcatThresholdRatio;
+        */
+        if (ops.continuousReactionArrowConcatRefLength === undefined)
+            ops.continuousReactionArrowConcatRefLength = docRefLength * oneOf(ops.continuousReactionArrowConcatRefLengthRatioToDocRefLength, globalOps.continuousReactionArrowConcatRefLengthRatioToDocRefLength);
         ops.xSortMode = ops.xSortMode? ops.xSortMode: globalOps.reactionSortXMode;  // 1: from left to right, -1: from right to left
         ops.ySortMode = ops.ySortMode? ops.ySortMode: globalOps.reactionSortYMode;  // -1: from top to bottom, 1: from bottom to top
         // ops.primarySortAxis = ops.primarySortAxis || 'y' ;
@@ -1583,7 +1797,7 @@ Kekule.ReactionExtractionUtils = {
      *     reactionSortRefLength: the reference length used to sort the reaction chains. If x/y distance between two reaction chain centers is less than this length, the two chains x/y will be regarded as same.
      *     xSortMode, ySortMode: 1: from left to right, -1: from right to left,
      *     primarySortAxis: 'x' or 'y', the primary axis used to sort the reaction chains,
-     *     disableSiblingMerging: Whether merge two sibling chains when the prev one has products and the next one has no reactants or vice versa.
+     *     enableSiblingMerging: Whether merge two sibling chains when the prev one has products and the next one has no reactants or vice versa.
      *     insertImplicitIntermediate: whether fill an extra implicit intermediate object between two consecutive reactions omitting the common product/reactant.
      *     cloneMolecules: whether clone molecules to reaction (rather than move them from chem document). Default value is true.
      *     assocSymbols: whether associate chem symbols (e.g., condition symbols) with reaction when extracting. Default value is false.
